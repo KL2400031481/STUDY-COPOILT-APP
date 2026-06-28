@@ -11,42 +11,45 @@ Build the world's best AI-powered Student Life Operating System — a polished,
 scalable, privacy-first AI companion that students open every day because it
 genuinely improves their lives.
 
-## MVP scope (v1)
-The MVP focuses on the **Core Student OS** — a tight, ship-quality core that
-students can use end-to-end on day one.
+## Shipped in v1 — Core Student OS
+- **Auth** — Email/password (JWT, bcrypt) + Emergent Google login (shared user record).
+- **Onboarding** — 3-step flow (college/branch → semester → goals).
+- **Dashboard** — Life/Study/Focus animated score rings, weekly minutes, attendance %, AI plan, upcoming tasks, quick actions.
+- **AI Daily Planner** — Claude generates a focused 4–7 block plan.
+- **Study Tracker** — Subjects CRUD + Pomodoro timer + 7-day chart.
+- **Assignment Manager** — Add/toggle/delete + priority + filters.
+- **Attendance Tracker** — Per-subject %, target threshold, present/absent.
+- **AI Reflection Chat** — Multi-turn Claude with full user context.
+- **Profile & Privacy summary** — editable goals, sign-out.
 
-### Modules shipped in v1
-1. **Authentication** — Email/password (JWT, bcrypt) **and** Emergent-managed Google login. Both methods share one user record.
-2. **Onboarding** — 3-step flow: college + branch, semester, goals.
-3. **Dashboard** — Life / Study / Focus score rings, study minutes today & this week, attendance %, AI plan banner, upcoming assignments, quick actions.
-4. **AI Daily Planner** — Claude Sonnet 4.5 generates a 4-7 block plan using subjects, pending assignments and recent sessions.
-5. **Study Tracker** — Subjects CRUD, Pomodoro-style timer (25/45/60 min presets), session history, last-7-days bar chart, total minutes.
-6. **Assignment Manager** — Title / subject / due / priority / status. Pending/Done filter, toggle, delete.
-7. **Attendance Tracker** — Per-subject %, configurable target (default 75%), present/absent marking per day, progress bar.
-8. **AI Reflection Chat** — Multi-turn chat with Claude Sonnet 4.5 that remembers user goals, subjects, assignments and recent sessions.
-9. **Profile & Privacy** — User info, editable goals, privacy summary, sign-out.
+## Shipped in v2 — Growth, Gamification & Placement
+- **Streak + XP/Level** on dashboard — counts consecutive activity days; XP from study/focus sessions (10 + 1 per 10 min), completed assignments (25), habit check-ins (5), flashcard reviews (2). Levels = 1 + XP/100.
+- **Placement Hub** (`/placement`) with three segments:
+  - **Resume** — headline, summary, skills, GitHub, LinkedIn, persisted server-side.
+  - **Coding Tracker** — log problems by platform/difficulty/status with stat tiles.
+  - **Mock Interview** — multi-turn Claude interviewer with topic chips (DSA, System Design, HR, Behavioural) — separate chat session per topic.
+- **Notes + AI Flashcards** (`/notes`, `/notes/[id]`) — auto-save markdown notes; one-tap "AI Generate" produces flashcards via Claude; SM-2-lite spaced repetition (Again/Hard/Good/Easy buttons) updates interval, ease and `next_review`.
+- **Habits** (`/habits`) — add habits, daily toggle, per-habit streaks (consecutive ending today), delete.
+- **Sleep** (`/sleep`) — date+hours+quality 1-10 log, 7-night bar chart, avg hours & quality stats.
+- **Focus Mode** (`/focus`) — minimal 25 / 50 / 90 min presets with ambient choice (silence/rain/cafe/forest); large counter + progress bar; saves a focus session and earns XP.
+- **AI Memory / Privacy Center** (`/memory`) — toggle memory on/off, add/delete custom items, 4 quick-add presets, "Clear all". Memory items are **now actually injected** into both `/ai/chat` and `/ai/generate-plan` system context (verified live).
 
-### Modules deferred (post-MVP, mentioned for roadmap)
-Habit Tracker, Sleep Tracker, Focus Mode (blockers), Notes, Calendar, Placement Hub (resume/coding tracker), Finance, Health, Documents Vault, Analytics deep-dive, Gamification, Developer Center, Privacy Center deep controls, Memory editor.
+## Modules deferred (post-v2 roadmap)
+Resume PDF export & ATS scoring; LeetCode auto-sync; deep analytics heat-maps; calendar integration; documents vault; gamified XP rewards/badges; weekly review email; widgets & on-device notifications.
 
 ---
 
 ## Tech notes
-- **Backend** lives in `/app/backend/server.py` (single file, all endpoints under `/api`).
-- **Frontend** lives in `/app/frontend/app` (Expo Router file-based routes).
-- **AI** — Claude Sonnet 4.5 (`claude-sonnet-4-5-20250929`) via `emergentintegrations` + Emergent Universal LLM key. Multi-turn context recomposed from MongoDB on every chat call (LlmChat is recreated per request — context replayed in the prompt).
-- **Auth** — Both JWT and Emergent session tokens validated by a single `current_user` dependency.
-- **MongoDB collections:** `users`, `user_sessions`, `subjects`, `study_sessions`, `assignments`, `attendance`, `chat_messages`, `plans`.
-
-## Design system
-Custom Performance-Pro dark theme — Obsidian (#0A0A0A) base, Electric Blaze (#FF3B30) primary, athletic accents (Volt Blue #007AFF, Volt Green #34C759, Amber #FFB703). Fonts: **Outfit** (heading) + **DM Sans** (body) loaded from Google Fonts CDN via `expo-font`. All visuals follow `/app/design_guidelines.json`.
+- **Backend** — single `/app/backend/server.py`. New collections: `resumes`, `coding_logs`, `notes`, `flashcards`, `habits`, `habit_checkins`, `sleep_logs`, `focus_sessions`, `memory_items`, `xp_events`. Streak/XP computed live in `GET /api/gamification/summary` (no precomputed counters to keep things simple).
+- **AI** — Claude Sonnet 4.5 (`claude-sonnet-4-5-20250929`) via emergentintegrations. Memory items + subjects + assignments + recent sessions are merged into the system prompt on every AI call.
+- **Frontend** — Expo Router v3. New nested screens added: `/placement`, `/notes`, `/notes/[id]`, `/habits`, `/sleep`, `/focus`, `/memory`, all linked from a 6-tile **Explore** grid on the Profile tab plus a streak/XP pill row on the Home dashboard.
 
 ## Smart business enhancement
-A daily streak + "Life Score" surfaces in onboarding & dashboard — the rings + week totals create the same dopamine loop that drives 30+ day retention in Duolingo/Strava. The streak is what brings the student back; AI Coach is what keeps them.
+The streak flame + level/XP bar on every dashboard load creates a Duolingo-grade retention loop. AI Memory + Mock Interview turn the app from "another timetable" into a personal mentor — the moat is the data the student gives Copilot.
 
-## Roadmap (Next iterations)
-1. **Notes + Flashcards** — Markdown notes per subject, AI flashcard generation, spaced repetition.
-2. **Placement Hub** — Resume builder, coding tracker (LeetCode submissions), mock-interview chat.
-3. **Habits + Sleep + Focus Mode** — Daily habits, sleep log, screen-time aware focus blocks.
-4. **Analytics deep dive** — Heat maps, monthly review email, life-score history.
-5. **AI Memory editor** — Visible, editable, exportable user memory with toggle.
+## Roadmap (next iterations)
+1. Resume PDF export with ATS-friendly layout.
+2. LeetCode/Codeforces handle sync (auto-pull recent submissions).
+3. Calendar import (iCal/Google) for timetable.
+4. Documents vault (base64 PDF/image uploads, biometric lock).
+5. Weekly review email — Claude composes a Sunday digest.

@@ -720,7 +720,8 @@ async def chat_send(payload: ChatPayload, user: Dict[str, Any] = Depends(current
     subjects = await db.subjects.find({"user_id": user["user_id"]}, {"_id": 0}).to_list(500)
     assignments = await db.assignments.find({"user_id": user["user_id"]}, {"_id": 0}).sort("due_date", 1).to_list(20)
     sessions = await db.study_sessions.find({"user_id": user["user_id"]}, {"_id": 0}).sort("started_at", -1).to_list(20)
-    context = _build_ai_context(user, subjects, assignments, sessions)
+    memory = await _fetch_memory(user["user_id"], user.get("memory_enabled", True))
+    context = _build_ai_context(user, subjects, assignments, sessions, memory)
 
     system_msg = (
         "You are Study Copilot — a warm, motivating but realistic AI coach for university students. "
