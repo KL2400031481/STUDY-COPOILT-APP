@@ -1,3 +1,5 @@
 {
-  "env_image_name": "expo_mongo_base_image_cloud_arm:release-26062026-1"
+  "env_image_name": "expo_mongo_base_image_cloud_arm:release-26062026-1",
+  "job_id": "b801bd54-1053-4ee6-86ca-23ce051cac79",
+  "created_at": "2026-06-28T08:59:30.554385+00:00Z"
 }
