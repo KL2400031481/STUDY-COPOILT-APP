@@ -17,11 +17,12 @@ export default function TabsLayout() {
           backgroundColor: colors.surface,
           borderTopColor: colors.border,
           borderTopWidth: 1,
-          height: 60 + insets.bottom,
-          paddingBottom: insets.bottom + 6,
+          height: 68 + insets.bottom,
+          paddingBottom: insets.bottom + 8,
           paddingTop: 8,
         },
-        tabBarLabelStyle: { fontFamily: fonts.bodyMedium, fontSize: 11, letterSpacing: 0.2 },
+        tabBarLabelStyle: { fontFamily: fonts.bodyMedium, fontSize: 11, marginTop: 2 },
+        tabBarIconStyle: { marginBottom: 0 },
       }}
     >
       <Tabs.Screen

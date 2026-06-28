@@ -69,7 +69,7 @@ export default function ScoreRing({
           transform={`rotate(-90 ${size / 2} ${size / 2})`}
         />
       </Svg>
-      <View style={styles.center} pointerEvents="none">
+      <View style={[styles.center, { pointerEvents: "none" }]}>
         <Text style={styles.value}>{Math.round(clamped)}</Text>
         {label ? <Text style={styles.label}>{label}</Text> : null}
         {sublabel ? <Text style={styles.sublabel}>{sublabel}</Text> : null}

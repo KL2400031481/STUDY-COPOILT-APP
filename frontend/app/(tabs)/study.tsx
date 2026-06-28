@@ -295,19 +295,21 @@ export default function StudyScreen() {
       <Modal visible={adding} transparent animationType="slide" onRequestClose={() => setAdding(false)}>
         <Pressable style={styles.modalBackdrop} onPress={() => setAdding(false)}>
           <Pressable style={styles.modalCard} onPress={() => {}}>
-            <Text style={styles.cardTitle}>Add subject</Text>
-            <TextInput
-              testID="new-subject-input"
-              style={styles.input}
-              placeholder="e.g. Operating Systems"
-              placeholderTextColor={colors.textTertiary}
-              value={newSubject}
-              onChangeText={setNewSubject}
-            />
-            <View style={{ flexDirection: "row", gap: 10, marginTop: spacing.md }}>
-              <Button title="Cancel" variant="secondary" onPress={() => setAdding(false)} style={{ flex: 1 }} />
-              <Button title="Add" onPress={addSubject} style={{ flex: 1 }} testID="save-subject" />
-            </View>
+            <ScrollView keyboardShouldPersistTaps="handled">
+              <Text style={styles.cardTitle}>Add subject</Text>
+              <TextInput
+                testID="new-subject-input"
+                style={styles.input}
+                placeholder="e.g. Operating Systems"
+                placeholderTextColor={colors.textTertiary}
+                value={newSubject}
+                onChangeText={setNewSubject}
+              />
+              <View style={{ flexDirection: "row", gap: 10, marginTop: spacing.md }}>
+                <Button title="Cancel" variant="secondary" onPress={() => setAdding(false)} style={{ flex: 1 }} />
+                <Button title="Add" onPress={addSubject} style={{ flex: 1 }} testID="save-subject" />
+              </View>
+            </ScrollView>
           </Pressable>
         </Pressable>
       </Modal>
@@ -362,6 +364,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.lg,
+    maxHeight: "70%",
   },
   input: {
     backgroundColor: colors.surfaceElevated,

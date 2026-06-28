@@ -182,51 +182,53 @@ export default function TasksScreen() {
         <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
           <Pressable style={styles.modalBackdrop} onPress={() => setAdding(false)}>
             <Pressable style={styles.modalCard} onPress={() => {}}>
-              <Text style={[type.h3, { marginBottom: spacing.md }]}>New assignment</Text>
-              <TextInput
-                testID="new-task-title"
-                style={styles.input}
-                placeholder="Title"
-                placeholderTextColor={colors.textTertiary}
-                value={title}
-                onChangeText={setTitle}
-              />
-              <View style={{ height: 12 }} />
-              <TextInput
-                testID="new-task-subject"
-                style={styles.input}
-                placeholder="Subject (optional)"
-                placeholderTextColor={colors.textTertiary}
-                value={subjectName}
-                onChangeText={setSubjectName}
-              />
-              <View style={{ height: 12 }} />
-              <TextInput
-                testID="new-task-due"
-                style={styles.input}
-                placeholder="Due date (YYYY-MM-DD)"
-                placeholderTextColor={colors.textTertiary}
-                value={dueDate}
-                onChangeText={setDueDate}
-                autoCapitalize="none"
-              />
-              <View style={{ height: 12 }} />
-              <Text style={styles.label}>Priority</Text>
-              <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
-                {(["low", "medium", "high"] as const).map((p) => (
-                  <Chip
-                    key={p}
-                    label={p[0].toUpperCase() + p.slice(1)}
-                    selected={priority === p}
-                    onPress={() => setPriority(p)}
-                    testID={`priority-${p}`}
-                  />
-                ))}
-              </View>
-              <View style={{ flexDirection: "row", gap: 10, marginTop: spacing.lg }}>
-                <Button title="Cancel" variant="secondary" style={{ flex: 1 }} onPress={() => setAdding(false)} />
-                <Button title="Save" onPress={save} style={{ flex: 1 }} testID="save-task-button" />
-              </View>
+              <ScrollView keyboardShouldPersistTaps="handled">
+                <Text style={[type.h3, { marginBottom: spacing.md }]}>New assignment</Text>
+                <TextInput
+                  testID="new-task-title"
+                  style={styles.input}
+                  placeholder="Title"
+                  placeholderTextColor={colors.textTertiary}
+                  value={title}
+                  onChangeText={setTitle}
+                />
+                <View style={{ height: 12 }} />
+                <TextInput
+                  testID="new-task-subject"
+                  style={styles.input}
+                  placeholder="Subject (optional)"
+                  placeholderTextColor={colors.textTertiary}
+                  value={subjectName}
+                  onChangeText={setSubjectName}
+                />
+                <View style={{ height: 12 }} />
+                <TextInput
+                  testID="new-task-due"
+                  style={styles.input}
+                  placeholder="Due date (YYYY-MM-DD)"
+                  placeholderTextColor={colors.textTertiary}
+                  value={dueDate}
+                  onChangeText={setDueDate}
+                  autoCapitalize="none"
+                />
+                <View style={{ height: 12 }} />
+                <Text style={styles.label}>Priority</Text>
+                <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+                  {(["low", "medium", "high"] as const).map((p) => (
+                    <Chip
+                      key={p}
+                      label={p[0].toUpperCase() + p.slice(1)}
+                      selected={priority === p}
+                      onPress={() => setPriority(p)}
+                      testID={`priority-${p}`}
+                    />
+                  ))}
+                </View>
+                <View style={{ flexDirection: "row", gap: 10, marginTop: spacing.lg }}>
+                  <Button title="Cancel" variant="secondary" style={{ flex: 1 }} onPress={() => setAdding(false)} />
+                  <Button title="Save" onPress={save} style={{ flex: 1 }} testID="save-task-button" />
+                </View>
+              </ScrollView>
             </Pressable>
           </Pressable>
         </KeyboardAvoidingView>
@@ -286,6 +288,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     padding: spacing.lg,
+    maxHeight: "85%",
   },
   input: {
     backgroundColor: colors.surfaceElevated,
