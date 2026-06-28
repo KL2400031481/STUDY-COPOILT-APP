@@ -1,0 +1,201 @@
+{
+  "theme": "Dark Mode First",
+  "archetype": "Archetype 2: Performance Pro (Adapted for Productivity)",
+  "rationale": "High-energy, focused command-center feel for student productivity. Emphasizes urgency, focus, and precision. We avoid generic AI slop by ditching Inter/Roboto and purple/teal, opting for a deep obsidian base with vibrant, athletic-inspired neon accents like Electric Blaze and Volt Blue. This creates a premium, serious 'Study OS' environment.",
+  "colors": {
+    "background": {
+      "default": "#0A0A0A",
+      "surface": "#141518",
+      "surfaceElevated": "#1D1F24",
+      "surfaceHighlight": "#282A31"
+    },
+    "text": {
+      "primary": "#FFFFFF",
+      "secondary": "#94A3B8",
+      "tertiary": "#64748B",
+      "inverse": "#0A0A0A"
+    },
+    "brand": {
+      "primary": "#FF3B30",
+      "primaryGlow": "rgba(255, 59, 48, 0.3)",
+      "secondary": "#007AFF"
+    },
+    "status": {
+      "success": "#34C759",
+      "warning": "#FFB703",
+      "error": "#FF3B30",
+      "info": "#32ADE6"
+    },
+    "border": {
+      "default": "#262930",
+      "focus": "#FF3B30",
+      "glass": "rgba(255, 255, 255, 0.08)"
+    }
+  },
+  "typography": {
+    "fonts": {
+      "heading": "Outfit",
+      "body": "DM Sans",
+      "mono": "Space Mono",
+      "expo_instruction": "Load these fonts using expo-font: @expo-google-fonts/outfit and @expo-google-fonts/dm-sans"
+    },
+    "scales": {
+      "h1": { "fontSize": 40, "lineHeight": 44, "fontFamily": "Outfit_700Bold", "letterSpacing": -1 },
+      "h2": { "fontSize": 32, "lineHeight": 36, "fontFamily": "Outfit_600SemiBold", "letterSpacing": -0.5 },
+      "h3": { "fontSize": 24, "lineHeight": 28, "fontFamily": "Outfit_500Medium", "letterSpacing": -0.5 },
+      "h4": { "fontSize": 20, "lineHeight": 24, "fontFamily": "Outfit_500Medium" },
+      "bodyLarge": { "fontSize": 18, "lineHeight": 26, "fontFamily": "DMSans_400Regular" },
+      "bodyDefault": { "fontSize": 16, "lineHeight": 24, "fontFamily": "DMSans_400Regular" },
+      "bodySmall": { "fontSize": 14, "lineHeight": 20, "fontFamily": "DMSans_400Regular" },
+      "caption": { "fontSize": 12, "lineHeight": 16, "fontFamily": "DMSans_500Medium", "letterSpacing": 0.5, "textTransform": "uppercase" }
+    }
+  },
+  "spacing": {
+    "unit": 4,
+    "scales": {
+      "xs": 4,
+      "sm": 8,
+      "md": 16,
+      "lg": 24,
+      "xl": 32,
+      "2xl": 48,
+      "3xl": 64
+    },
+    "layout": {
+      "screenPadding": 24,
+      "cardPadding": 20,
+      "gap": 16,
+      "tabBarHeight": 80
+    }
+  },
+  "components": {
+    "Card": {
+      "backgroundColor": "#141518",
+      "borderRadius": 24,
+      "borderWidth": 1,
+      "borderColor": "#262930",
+      "padding": 20,
+      "shadow": "In Dark Mode, rely on 1px borders rather than drop shadows. Use elevation colors (#1D1F24) to denote depth."
+    },
+    "Button": {
+      "primary": {
+        "backgroundColor": "#FF3B30",
+        "borderRadius": 100,
+        "paddingVertical": 16,
+        "paddingHorizontal": 32,
+        "justifyContent": "center",
+        "alignItems": "center"
+      },
+      "secondary": {
+        "backgroundColor": "#1D1F24",
+        "borderRadius": 100,
+        "borderWidth": 1,
+        "borderColor": "#262930",
+        "paddingVertical": 16,
+        "paddingHorizontal": 32,
+        "justifyContent": "center",
+        "alignItems": "center"
+      },
+      "glass": {
+        "backgroundColor": "rgba(255,255,255,0.05)",
+        "borderRadius": 100,
+        "borderWidth": 1,
+        "borderColor": "rgba(255,255,255,0.1)"
+      }
+    },
+    "Input": {
+      "backgroundColor": "#1D1F24",
+      "borderRadius": 16,
+      "borderWidth": 1,
+      "borderColor": "#262930",
+      "padding": 16,
+      "color": "#FFFFFF",
+      "placeholderTextColor": "#64748B"
+    },
+    "ScoreRing": {
+      "trackColor": "#262930",
+      "progressColors": {
+        "focus": "#FFB703",
+        "life": "#007AFF",
+        "study": "#34C759"
+      },
+      "strokeWidth": 12,
+      "strokeLinecap": "round",
+      "size": 120
+    },
+    "ChatBubble": {
+      "user": {
+        "backgroundColor": "#FF3B30",
+        "borderTopRightRadius": 4,
+        "borderTopLeftRadius": 20,
+        "borderBottomRightRadius": 20,
+        "borderBottomLeftRadius": 20,
+        "padding": 16
+      },
+      "ai": {
+        "backgroundColor": "#1D1F24",
+        "borderTopRightRadius": 20,
+        "borderTopLeftRadius": 4,
+        "borderBottomRightRadius": 20,
+        "borderBottomLeftRadius": 20,
+        "borderWidth": 1,
+        "borderColor": "#262930",
+        "padding": 16
+      }
+    },
+    "Chip": {
+      "backgroundColor": "#1D1F24",
+      "borderRadius": 100,
+      "paddingVertical": 8,
+      "paddingHorizontal": 16,
+      "borderWidth": 1,
+      "borderColor": "#262930"
+    },
+    "Timeline": {
+      "lineColor": "#262930",
+      "nodeColorActive": "#FF3B30",
+      "nodeColorInactive": "#262930",
+      "lineWidth": 2
+    }
+  },
+  "animation": {
+    "library": "react-native-reanimated",
+    "instructions": "Use react-native-reanimated for all interactions. Animations must feel responsive and fluid, similar to high-end productivity tools (e.g., Notion, Cron).",
+    "patterns": {
+      "screenTransition": "Slide in from right, fade in, duration 300ms",
+      "pressScale": "Scale down to 0.95 on press using withSpring() physics (damping 12, stiffness 150)",
+      "listStagger": "Fade and translate Y upwards by 10px, staggered by 50ms per item on mount"
+    }
+  },
+  "icons": {
+    "library": "@expo/vector-icons/Lucide",
+    "style": "Outline only, strokeWidth 2 to maintain a clean, open feel.",
+    "size": {
+      "sm": 16,
+      "md": 24,
+      "lg": 32
+    }
+  },
+  "image_urls": {
+    "avatars": [
+      {
+        "url": "https://images.unsplash.com/photo-1618827851874-82754f019986?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2Njd8MHwxfHNlYXJjaHwzfHxzdHVkZW50JTIwcG9ydHJhaXQlMjBzdHVkeWluZyUyMGRhcmslMjBiYWNrZ3JvdW5kfGVufDB8fHx8MTc4MjYzMTE4NXww&ixlib=rb-4.1.0&q=85",
+        "description": "Student avatar profile picture",
+        "category": "profile"
+      }
+    ],
+    "backgrounds": [
+      {
+        "url": "https://images.pexels.com/photos/13800328/pexels-photo-13800328.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+        "description": "Abstract long exposure of orange and blue light streaks on a dark background.",
+        "category": "hero_texture"
+      }
+    ]
+  },
+  "testing": {
+    "attributes": [
+      "All interactive and key informational elements MUST include a testID attribute (e.g., testID='login-button', testID='dashboard-screen').",
+      "Ensure inputs, buttons, score rings, and list items have testIDs for automated testing in React Native."
+    ]
+  }
+}
