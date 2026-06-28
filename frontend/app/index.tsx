@@ -1,30 +1,28 @@
-import { Text, View, StyleSheet, Image } from "react-native";
+// Entry — route based on auth state.
 
-const EXPO_PUBLIC_BACKEND_URL = process.env.EXPO_PUBLIC_BACKEND_URL;
+import { Redirect } from "expo-router";
+import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+
+import { useAuth } from "@/src/auth/AuthContext";
+import { colors, fonts } from "@/src/theme";
 
 export default function Index() {
-  console.log(EXPO_PUBLIC_BACKEND_URL, "EXPO_PUBLIC_BACKEND_URL");
+  const { user, loading } = useAuth();
 
-  return (
-    <View style={styles.container}>
-      <Image
-        source={require("../assets/images/app-image.png")}
-        style={styles.image}
-      />
-    </View>
-  );
+  if (loading) {
+    return (
+      <View style={styles.center} testID="boot-screen">
+        <Text style={styles.brand}>Study Copilot</Text>
+        <ActivityIndicator color={colors.primary} style={{ marginTop: 16 }} />
+      </View>
+    );
+  }
+  if (!user) return <Redirect href="/(auth)/login" />;
+  if (!user.onboarded) return <Redirect href="/onboarding" />;
+  return <Redirect href="/(tabs)" />;
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#0c0c0c",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  image: {
-    width: "100%",
-    height: "100%",
-    resizeMode: "contain",
-  },
+  center: { flex: 1, backgroundColor: colors.bg, alignItems: "center", justifyContent: "center" },
+  brand: { fontFamily: fonts.headingBold, fontSize: 26, color: colors.text, letterSpacing: -0.5 },
 });

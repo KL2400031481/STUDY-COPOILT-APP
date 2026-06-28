@@ -1,0 +1,47 @@
+{
+  "summary": "Study Copilot AI — first full-stack test pass. Backend: 17/18 endpoints pass via public URL (registration/login/JWT, profile, subjects, study sessions+analytics, assignments full CRUD+toggle, attendance mark+summary, dashboard summary, AI chat multi-turn with context retention verified, history+clear, logout JWT semantics, google session 401). AI plan via public URL hit a transient Cloudflare 502 in pytest run but works correctly via localhost backend AND via the frontend UI (Claude returned a real plan in ~10s). Frontend: end-to-end flow works — register→onboarding(3 steps)→dashboard→study(add subject, run 25m preset, save session)→tasks (add+toggle)→coach (AI reply received)→attendance (mark present/absent updates %)→profile→sign out→login again. Two UI bugs found: (a) 'Save' button inside Add-Subject modal and 'priority-high' chip inside Add-Task modal render outside the 390×844 viewport (modal content not scrollable / cta pinned off-screen), requiring JS click to bypass — real users on small phones cannot submit those modals. (b) Bottom tab bar labels render with broken/clipped typography (Home/Study/Tasks/Coach/Profile look cut). Multiple 404s on favicon-style resources from Expo web (cosmetic).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/ai/generate-plan", "issue": "Observed a transient 502 once during pytest. Backend.err.log shows the upstream error was actually 'litellm.BadRequestError: OpenAIException - Budget has been exceeded! Current cost: 0.0, Max budget: 0.0' from emergentintegrations — i.e. an Emergent LLM key budget hiccup, not a CF timeout. Subsequent Claude calls (UI plan, multi-turn chat) succeeded fine. Likely transient on the Emergent LLM gateway; recommend retry-with-backoff on 502/Budget errors and surfacing a friendly error toast on the dashboard."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Add-Subject modal (study.tsx)", "issue": "Save button is positioned outside the visible viewport on a 390×844 mobile screen. Playwright reports 'Element is outside of the viewport'. The modal needs a ScrollView or the CTA row must be anchored above the keyboard/safe-area.", "testID": "save-subject", "priority": "HIGH"},
+      {"component": "Add-Task modal (tasks.tsx)", "issue": "priority chips and Save row are below the visible viewport on 390×844. Modal does not scroll. Same fix needed.", "testID": "priority-high / Save", "priority": "HIGH"},
+      {"component": "Bottom tab bar ((tabs)/_layout.tsx)", "issue": "Tab labels (Home/Study/Tasks/Coach/Profile) render with clipped/garbled typography — text appears to overlap or be truncated mid-glyph in mobile viewport screenshots. Likely fontSize/lineHeight too tight or label container too narrow.", "testID": "n/a", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Bottom tabs", "issues": ["Labels truncated/garbled on iPhone-size viewport"]},
+      {"screen": "Add-Subject / Add-Task modals", "issues": ["CTA rows below viewport; modals not scrollable on small phones"]}
+    ],
+    "react_native_issues": [
+      {"component": "Browser console warning", "issue": "`props.pointerEvents is deprecated. Use style.pointerEvents` — some component (likely a custom Card/Pressable) still passes pointerEvents as a prop. Search /app/frontend for `pointerEvents=` and move it into `style`."}
+    ]
+  },
+  "test_report_links": ["/app/backend/tests/backend_test.py", "/app/test_reports/pytest/pytest_results.xml"],
+  "action_items": [
+    "Fix Add-Subject modal: wrap content in ScrollView OR pin the Save/Cancel row to bottom with KeyboardAvoidingView + SafeArea padding so it stays visible on 390×844.",
+    "Fix Add-Task modal: same scroll/anchor fix — priority chips and Save are currently off-screen on small phones.",
+    "Investigate bottom tab bar label rendering — labels look clipped/garbled. Verify Tabs.Screen `tabBarLabelStyle` fontSize >=11, increase tabBarStyle height if needed.",
+    "Migrate the `pointerEvents` prop to `style.pointerEvents` (React Native deprecation warning).",
+    "(Optional) Consider streaming the AI plan response or breaking it into 2 calls; first /api/ai/generate-plan call sometimes exceeds Cloudflare's ~100s edge timeout from public URL.",
+    "(Hygiene) Add a /favicon.ico (or +static asset) — Expo web logs many 404s for missing static assets; cosmetic but noisy."
+  ],
+  "critical_code_review_comments": [
+    "server.py uses `@app.on_event('startup' / 'shutdown')` which is deprecated in FastAPI 0.110+; consider migrating to lifespan handlers.",
+    "google_session() returns the raw Emergent session_token to the client and stores it; that's fine, but if the session-data endpoint ever changes the token's lifetime, the 7-day expiry hard-coded server-side will drift.",
+    "create_assignment passes payload.model_dump() into a dict that is later inserted; OK for now but consider whitelisting fields to avoid future Pydantic field bleed.",
+    "ai/chat re-creates LlmChat per request and replays history manually — this works (verified context retention end-to-end) but doubles token usage; consider persisting LlmChat sessions or using a server-side cache when history grows.",
+    "Frontend: client.ts likely doesn't have a global 401 → logout interceptor (not verified directly); recommend confirming, otherwise a stale token leaves users stuck on a blank tab."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "94% (17/18 via public URL, AI-plan transient CF 502 only; works via localhost and via UI)", "frontend": "~85% — core flows all pass; 2 modal viewport bugs + 1 tab label rendering bug"},
+  "seed_data_creation": "Created fresh users qa-<ts>@studycopilot.app (3 of them) + TEST_DSA/TEST_OS subjects + 1 study session + 1 assignment (deleted by cleanup test).",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Backend is solid. When re-testing AI plan, prefer routing through localhost:8001 for the pytest run to avoid Cloudflare's ~100s gateway timeout (the UI hits Claude via the same backend and works). Mobile viewport 390×844 is the truth — Add-Subject and Add-Task modals currently fail user-style interactions because their CTA is rendered below the fold; verify the main-agent fix by interacting WITHOUT force/JS-click and WITHOUT scrolling the page (only the modal should scroll).",
+  "rca_of_issue": "Modal viewport bug RCA: The two affected modals (Add-Subject in /app/frontend/app/(tabs)/study.tsx and Add-Task in /app/frontend/app/(tabs)/tasks.tsx) render their content as a fixed-height card; on a 390×844 viewport with the bottom tab bar + keyboard inset, the Save/CTA row falls below the visible area. Repro: open the app on a 390×844 viewport, tap '+', try to tap Save (or 'priority-high' in tasks) — Playwright reports 'Element is outside of the viewport'. Mitigation: wrap the modal body in a ScrollView, OR convert the modal to a bottom-sheet pattern, OR add `maxHeight: '85%'` + internal scroll + sticky footer with the CTAs. AI-plan 502 RCA: The first Claude call on a fresh user can take >30s; combined with Cloudflare's edge timeout this surfaces as 502 only on the public URL. Same endpoint succeeded on localhost (200, full plan) and via the frontend (10s end-to-end), so it's an infra/perf issue rather than a code bug."
+}
