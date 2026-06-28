@@ -31,6 +31,17 @@ export default function ProfileScreen() {
           </View>
         </Card>
 
+        <Section title="Explore">
+          <View style={styles.moreGrid}>
+            <MoreTile icon="briefcase-outline" label="Placement Hub" path="/placement" testID="more-placement" />
+            <MoreTile icon="document-text-outline" label="Notes & Cards" path="/notes" testID="more-notes" />
+            <MoreTile icon="repeat-outline" label="Habits" path="/habits" testID="more-habits" />
+            <MoreTile icon="moon-outline" label="Sleep" path="/sleep" testID="more-sleep" />
+            <MoreTile icon="leaf-outline" label="Focus Mode" path="/focus" testID="more-focus" />
+            <MoreTile icon="shield-checkmark-outline" label="AI Memory" path="/memory" testID="more-memory" />
+          </View>
+        </Section>
+
         <Section title="Your goals">
           <Card>
             {user?.goals && user.goals.length > 0 ? (
@@ -106,6 +117,34 @@ function Row({ icon, label }: { icon: keyof typeof Ionicons.glyphMap; label: str
   );
 }
 
+function MoreTile({
+  icon,
+  label,
+  path,
+  testID,
+}: {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  path: string;
+  testID?: string;
+}) {
+  const router = useRouter();
+  return (
+    <Pressable
+      onPress={() => router.push(path as never)}
+      style={({ pressed }) => [styles.moreTile, pressed && { opacity: 0.85 }]}
+      testID={testID}
+    >
+      <View style={styles.moreIcon}>
+        <Ionicons name={icon} size={20} color={colors.text} />
+      </View>
+      <Text style={styles.moreLabel} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
   container: { padding: spacing.screenPad, paddingBottom: 100 },
@@ -150,4 +189,25 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: "rgba(255,59,48,0.3)",
   },
   signOutText: { color: colors.error, fontFamily: fonts.bodyBold, fontSize: 15 },
+  moreGrid: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  moreTile: {
+    width: "31%",
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 16,
+    paddingHorizontal: 10,
+    alignItems: "center",
+    gap: 8,
+  },
+  moreIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: colors.surfaceElevated,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  moreLabel: { fontFamily: fonts.bodyBold, color: colors.text, fontSize: 12, textAlign: "center" },
 });

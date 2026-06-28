@@ -77,6 +77,7 @@ class ProfilePayload(BaseModel):
     placement_goals: Optional[List[str]] = None
     health_goals: Optional[List[str]] = None
     onboarded: Optional[bool] = None
+    memory_enabled: Optional[bool] = None
 
 
 class SubjectPayload(BaseModel):
@@ -178,6 +179,7 @@ def public_user(user: Dict[str, Any]) -> Dict[str, Any]:
         "health_goals": user.get("health_goals") or [],
         "onboarded": bool(user.get("onboarded")),
         "auth_providers": user.get("auth_providers") or [],
+        "memory_enabled": user.get("memory_enabled", True),
         "created_at": user.get("created_at"),
     }
 
@@ -227,6 +229,16 @@ async def on_startup() -> None:
     await db.assignments.create_index([("user_id", 1), ("due_date", 1)])
     await db.attendance.create_index([("user_id", 1), ("subject_id", 1), ("date", 1)], unique=True)
     await db.chat_messages.create_index([("user_id", 1), ("session_id", 1), ("created_at", 1)])
+    await db.notes.create_index([("user_id", 1), ("updated_at", -1)])
+    await db.flashcards.create_index([("user_id", 1), ("next_review", 1)])
+    await db.habits.create_index("user_id")
+    await db.habit_checkins.create_index([("user_id", 1), ("habit_id", 1), ("date", 1)], unique=True)
+    await db.sleep_logs.create_index([("user_id", 1), ("date", 1)], unique=True)
+    await db.focus_sessions.create_index([("user_id", 1), ("started_at", -1)])
+    await db.coding_logs.create_index([("user_id", 1), ("solved_at", -1)])
+    await db.memory_items.create_index([("user_id", 1), ("created_at", -1)])
+    await db.xp_events.create_index([("user_id", 1), ("created_at", -1)])
+    await db.resumes.create_index("user_id", unique=True)
 
 
 @app.on_event("shutdown")
@@ -610,13 +622,17 @@ async def dashboard_summary(user: Dict[str, Any] = Depends(current_user)):
 # AI — Planner
 # ----------------------------------------------------------------------------
 def _build_ai_context(user: Dict[str, Any], subjects: List[Dict], assignments: List[Dict],
-                      sessions: List[Dict]) -> str:
+                      sessions: List[Dict], memory_items: Optional[List[Dict]] = None) -> str:
     lines = [
         f"User name: {user.get('display_name')}",
         f"College: {user.get('college') or '—'}; Branch: {user.get('branch') or '—'}; Semester: {user.get('semester') or '—'}",
         f"Goals: {', '.join(user.get('goals') or []) or '—'}",
         f"Subjects: {', '.join(s.get('name') for s in subjects) or '—'}",
     ]
+    if memory_items:
+        lines.append("Things the user wants you to remember:")
+        for m in memory_items[:25]:
+            lines.append(f"  - {m['content']}")
     pending = [a for a in assignments if a.get("status") != "done"][:10]
     if pending:
         lines.append("Pending assignments:")
@@ -630,14 +646,21 @@ def _build_ai_context(user: Dict[str, Any], subjects: List[Dict], assignments: L
     return "\n".join(lines)
 
 
+async def _fetch_memory(user_id: str, enabled: bool) -> List[Dict[str, Any]]:
+    if not enabled:
+        return []
+    return await db.memory_items.find({"user_id": user_id}, {"_id": 0}).sort("created_at", -1).to_list(50)
+
+
 @api.post("/ai/generate-plan")
 async def generate_plan(payload: PlanPayload, user: Dict[str, Any] = Depends(current_user)):
     target_date = payload.date or (utcnow() + timedelta(days=1)).date().isoformat()
     subjects = await db.subjects.find({"user_id": user["user_id"]}, {"_id": 0}).to_list(500)
     assignments = await db.assignments.find({"user_id": user["user_id"]}, {"_id": 0}).sort("due_date", 1).to_list(50)
     sessions = await db.study_sessions.find({"user_id": user["user_id"]}, {"_id": 0}).sort("started_at", -1).to_list(20)
+    memory = await _fetch_memory(user["user_id"], user.get("memory_enabled", True))
 
-    context = _build_ai_context(user, subjects, assignments, sessions)
+    context = _build_ai_context(user, subjects, assignments, sessions, memory)
     system_msg = (
         "You are Study Copilot, a thoughtful student productivity coach. "
         "Generate a focused, realistic study plan for the target date. "
@@ -765,6 +788,641 @@ async def clear_chat(session_id: Optional[str] = None, user: Dict[str, Any] = De
     sid = session_id or f"default-{user['user_id']}"
     await db.chat_messages.delete_many({"user_id": user["user_id"], "session_id": sid})
     return {"ok": True}
+
+
+# ============================================================================
+# Iteration 2 — Placement Hub, Notes+Flashcards, Habits, Sleep, Focus, Memory,
+# Gamification (streak + XP).
+# ============================================================================
+
+# ---------------- Resume ----------------
+class ResumePayload(BaseModel):
+    headline: Optional[str] = None
+    summary: Optional[str] = None
+    education: Optional[List[Dict[str, Any]]] = None     # [{school, degree, year}]
+    experience: Optional[List[Dict[str, Any]]] = None    # [{role, org, dates, bullets}]
+    projects: Optional[List[Dict[str, Any]]] = None      # [{name, stack, link, bullets}]
+    skills: Optional[List[str]] = None
+    links: Optional[Dict[str, str]] = None               # {github, linkedin, portfolio}
+
+
+@api.get("/resume")
+async def get_resume(user: Dict[str, Any] = Depends(current_user)):
+    doc = await db.resumes.find_one({"user_id": user["user_id"]}, {"_id": 0})
+    return {"resume": doc or {}}
+
+
+@api.put("/resume")
+async def update_resume(payload: ResumePayload, user: Dict[str, Any] = Depends(current_user)):
+    updates = {k: v for k, v in payload.model_dump(exclude_none=True).items()}
+    updates["user_id"] = user["user_id"]
+    updates["updated_at"] = utcnow()
+    await db.resumes.update_one({"user_id": user["user_id"]}, {"$set": updates}, upsert=True)
+    doc = await db.resumes.find_one({"user_id": user["user_id"]}, {"_id": 0})
+    return {"resume": doc}
+
+
+# ---------------- Coding tracker ----------------
+class CodingLogPayload(BaseModel):
+    title: str
+    platform: str = "leetcode"   # leetcode | codeforces | hackerrank | other
+    difficulty: str = "medium"   # easy | medium | hard
+    status: str = "solved"       # attempted | solved
+    link: Optional[str] = None
+    notes: Optional[str] = None
+    solved_at: Optional[str] = None  # ISO
+
+
+@api.get("/coding-logs")
+async def list_coding_logs(user: Dict[str, Any] = Depends(current_user)):
+    items = await db.coding_logs.find({"user_id": user["user_id"]}, {"_id": 0}) \
+        .sort("solved_at", -1).to_list(500)
+    return {"items": items}
+
+
+@api.post("/coding-logs")
+async def create_coding_log(payload: CodingLogPayload, user: Dict[str, Any] = Depends(current_user)):
+    item = {
+        "log_id": new_id("clog"),
+        "user_id": user["user_id"],
+        **payload.model_dump(),
+        "solved_at": payload.solved_at or utcnow().isoformat(),
+        "created_at": utcnow(),
+    }
+    await db.coding_logs.insert_one(item)
+    item.pop("_id", None)
+    return {"item": item}
+
+
+@api.delete("/coding-logs/{log_id}")
+async def delete_coding_log(log_id: str, user: Dict[str, Any] = Depends(current_user)):
+    await db.coding_logs.delete_one({"log_id": log_id, "user_id": user["user_id"]})
+    return {"ok": True}
+
+
+@api.get("/coding-logs/stats")
+async def coding_stats(user: Dict[str, Any] = Depends(current_user)):
+    items = await db.coding_logs.find({"user_id": user["user_id"]}, {"_id": 0}).to_list(2000)
+    solved = [i for i in items if i.get("status") == "solved"]
+    by_diff = {"easy": 0, "medium": 0, "hard": 0}
+    for s in solved:
+        d = s.get("difficulty", "medium")
+        if d in by_diff:
+            by_diff[d] += 1
+    return {"total": len(items), "solved": len(solved), "by_difficulty": by_diff}
+
+
+# ---------------- Mock interview ----------------
+class MockInterviewPayload(BaseModel):
+    topic: str  # e.g. "DSA", "System Design", "HR", "Behavioural"
+    message: str
+    session_id: Optional[str] = None
+
+
+@api.post("/ai/mock-interview")
+async def mock_interview(payload: MockInterviewPayload, user: Dict[str, Any] = Depends(current_user)):
+    sid = payload.session_id or f"mock-{user['user_id']}-{payload.topic.lower().replace(' ', '-')}"
+    now = utcnow()
+
+    system_msg = (
+        f"You are a senior {payload.topic} interviewer at a top product company. "
+        "Conduct a realistic mock interview with the student. "
+        "Rules: ask one question at a time; if they answer, score it (1-10) with one line of feedback, "
+        "then ask the next question. After 5 questions, give a final assessment with strengths, "
+        "weaknesses and what to study next. Keep replies tight (under 120 words)."
+    )
+
+    user_msg = {
+        "message_id": new_id("msg"),
+        "user_id": user["user_id"],
+        "session_id": sid,
+        "role": "user",
+        "content": payload.message,
+        "created_at": now,
+    }
+    await db.chat_messages.insert_one(user_msg)
+
+    history = await db.chat_messages.find(
+        {"user_id": user["user_id"], "session_id": sid}, {"_id": 0}
+    ).sort("created_at", 1).to_list(40)
+    history = history[-16:]
+
+    transcript = ""
+    for m in history[:-1]:
+        transcript += f"\n[{m['role'].upper()}]: {m['content']}"
+    combined = (f"Conversation so far:{transcript}\n\n[USER]: {payload.message}" if transcript else payload.message)
+
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"{sid}-{user['user_id']}",
+        system_message=system_msg,
+    ).with_model("anthropic", CLAUDE_MODEL)
+
+    try:
+        ai_text = await chat.send_message(UserMessage(text=combined))
+    except Exception as e:
+        logging.exception("Mock interview AI failed")
+        raise HTTPException(status_code=502, detail=f"AI error: {e}")
+
+    ai_msg = {
+        "message_id": new_id("msg"),
+        "user_id": user["user_id"],
+        "session_id": sid,
+        "role": "assistant",
+        "content": ai_text if isinstance(ai_text, str) else str(ai_text),
+        "created_at": utcnow(),
+    }
+    await db.chat_messages.insert_one(ai_msg)
+    user_msg.pop("_id", None)
+    ai_msg.pop("_id", None)
+    return {"session_id": sid, "user_message": user_msg, "ai_message": ai_msg}
+
+
+# ---------------- Notes ----------------
+class NotePayload(BaseModel):
+    title: str
+    content: str = ""
+    subject_id: Optional[str] = None
+    subject_name: Optional[str] = None
+
+
+@api.get("/notes")
+async def list_notes(user: Dict[str, Any] = Depends(current_user)):
+    items = await db.notes.find({"user_id": user["user_id"]}, {"_id": 0}) \
+        .sort("updated_at", -1).to_list(500)
+    return {"items": items}
+
+
+@api.post("/notes")
+async def create_note(payload: NotePayload, user: Dict[str, Any] = Depends(current_user)):
+    now = utcnow()
+    item = {
+        "note_id": new_id("note"),
+        "user_id": user["user_id"],
+        **payload.model_dump(),
+        "created_at": now,
+        "updated_at": now,
+    }
+    await db.notes.insert_one(item)
+    item.pop("_id", None)
+    return {"item": item}
+
+
+@api.get("/notes/{note_id}")
+async def get_note(note_id: str, user: Dict[str, Any] = Depends(current_user)):
+    item = await db.notes.find_one({"note_id": note_id, "user_id": user["user_id"]}, {"_id": 0})
+    if not item:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return {"item": item}
+
+
+@api.put("/notes/{note_id}")
+async def update_note(note_id: str, payload: NotePayload, user: Dict[str, Any] = Depends(current_user)):
+    res = await db.notes.update_one(
+        {"note_id": note_id, "user_id": user["user_id"]},
+        {"$set": {**payload.model_dump(), "updated_at": utcnow()}},
+    )
+    if res.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Note not found")
+    item = await db.notes.find_one({"note_id": note_id}, {"_id": 0})
+    return {"item": item}
+
+
+@api.delete("/notes/{note_id}")
+async def delete_note(note_id: str, user: Dict[str, Any] = Depends(current_user)):
+    await db.notes.delete_one({"note_id": note_id, "user_id": user["user_id"]})
+    await db.flashcards.delete_many({"note_id": note_id, "user_id": user["user_id"]})
+    return {"ok": True}
+
+
+# ---------------- Flashcards (SM-2 lite spaced repetition) ----------------
+class FlashcardPayload(BaseModel):
+    front: str
+    back: str
+    note_id: Optional[str] = None
+
+
+class FlashcardReviewPayload(BaseModel):
+    rating: int  # 0..3 (again | hard | good | easy)
+
+
+class FlashcardGeneratePayload(BaseModel):
+    note_id: str
+    count: int = 6
+
+
+def _sm2_lite(card: Dict[str, Any], rating: int) -> Dict[str, Any]:
+    """Very small SM-2 variant: rating 0=again, 1=hard, 2=good, 3=easy."""
+    interval = int(card.get("interval", 0))
+    ease = float(card.get("ease", 2.5))
+    if rating == 0:
+        interval = 0
+        ease = max(1.3, ease - 0.2)
+    elif rating == 1:
+        interval = max(1, int(interval * 1.2))
+        ease = max(1.3, ease - 0.05)
+    elif rating == 2:
+        interval = 1 if interval == 0 else int(interval * ease)
+        # ease unchanged
+    else:  # easy
+        interval = 4 if interval == 0 else int(interval * ease * 1.3)
+        ease = min(3.0, ease + 0.1)
+    next_review = (utcnow() + timedelta(days=max(0, interval))).date().isoformat()
+    return {"interval": interval, "ease": round(ease, 2), "next_review": next_review,
+            "last_reviewed": utcnow().isoformat()}
+
+
+@api.get("/flashcards")
+async def list_flashcards(note_id: Optional[str] = None, due_only: bool = False,
+                          user: Dict[str, Any] = Depends(current_user)):
+    q: Dict[str, Any] = {"user_id": user["user_id"]}
+    if note_id:
+        q["note_id"] = note_id
+    if due_only:
+        q["next_review"] = {"$lte": utcnow().date().isoformat()}
+    items = await db.flashcards.find(q, {"_id": 0}).sort("created_at", 1).to_list(500)
+    return {"items": items}
+
+
+@api.post("/flashcards")
+async def create_flashcard(payload: FlashcardPayload, user: Dict[str, Any] = Depends(current_user)):
+    today = utcnow().date().isoformat()
+    item = {
+        "card_id": new_id("card"),
+        "user_id": user["user_id"],
+        **payload.model_dump(),
+        "interval": 0,
+        "ease": 2.5,
+        "next_review": today,
+        "last_reviewed": None,
+        "created_at": utcnow(),
+    }
+    await db.flashcards.insert_one(item)
+    item.pop("_id", None)
+    return {"item": item}
+
+
+@api.delete("/flashcards/{card_id}")
+async def delete_flashcard(card_id: str, user: Dict[str, Any] = Depends(current_user)):
+    await db.flashcards.delete_one({"card_id": card_id, "user_id": user["user_id"]})
+    return {"ok": True}
+
+
+@api.post("/flashcards/{card_id}/review")
+async def review_flashcard(card_id: str, payload: FlashcardReviewPayload,
+                            user: Dict[str, Any] = Depends(current_user)):
+    card = await db.flashcards.find_one({"card_id": card_id, "user_id": user["user_id"]}, {"_id": 0})
+    if not card:
+        raise HTTPException(status_code=404, detail="Flashcard not found")
+    updates = _sm2_lite(card, max(0, min(3, payload.rating)))
+    await db.flashcards.update_one({"card_id": card_id}, {"$set": updates})
+    # XP event
+    await db.xp_events.insert_one({
+        "user_id": user["user_id"],
+        "kind": "flashcard_review",
+        "amount": 2,
+        "created_at": utcnow(),
+    })
+    fresh = await db.flashcards.find_one({"card_id": card_id}, {"_id": 0})
+    return {"item": fresh}
+
+
+@api.post("/flashcards/generate")
+async def generate_flashcards(payload: FlashcardGeneratePayload,
+                               user: Dict[str, Any] = Depends(current_user)):
+    note = await db.notes.find_one({"note_id": payload.note_id, "user_id": user["user_id"]}, {"_id": 0})
+    if not note:
+        raise HTTPException(status_code=404, detail="Note not found")
+
+    system_msg = (
+        "You are a study assistant. Given a note, generate concise flashcards. "
+        "Output ONLY valid JSON of shape: "
+        '{"cards":[{"front":"...","back":"..."}, ...]} — no prose, no markdown fences. '
+        "Keep fronts as short questions and backs as 1-2 sentence answers."
+    )
+    prompt = (
+        f"Note title: {note['title']}\n\nNote content:\n{note.get('content','')}\n\n"
+        f"Generate {max(3, min(15, payload.count))} flashcards."
+    )
+    chat = LlmChat(
+        api_key=EMERGENT_LLM_KEY,
+        session_id=f"fc-{user['user_id']}-{payload.note_id}",
+        system_message=system_msg,
+    ).with_model("anthropic", CLAUDE_MODEL)
+
+    try:
+        ai_text = await chat.send_message(UserMessage(text=prompt))
+    except Exception as e:
+        logging.exception("Flashcard generation failed")
+        raise HTTPException(status_code=502, detail=f"AI error: {e}")
+
+    raw = ai_text if isinstance(ai_text, str) else str(ai_text)
+    # Try strict JSON, then extract first {...}
+    import json
+    import re
+    parsed: Dict[str, Any] = {}
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        m = re.search(r"\{[\s\S]*\}", raw)
+        if m:
+            try:
+                parsed = json.loads(m.group(0))
+            except Exception:
+                parsed = {}
+    cards = parsed.get("cards", []) if isinstance(parsed, dict) else []
+    today = utcnow().date().isoformat()
+    inserted = []
+    for c in cards[:15]:
+        front = (c.get("front") or "").strip()
+        back = (c.get("back") or "").strip()
+        if not front or not back:
+            continue
+        item = {
+            "card_id": new_id("card"),
+            "user_id": user["user_id"],
+            "note_id": payload.note_id,
+            "front": front,
+            "back": back,
+            "interval": 0,
+            "ease": 2.5,
+            "next_review": today,
+            "last_reviewed": None,
+            "created_at": utcnow(),
+        }
+        await db.flashcards.insert_one(item)
+        item.pop("_id", None)
+        inserted.append(item)
+    return {"items": inserted, "count": len(inserted)}
+
+
+# ---------------- Habits ----------------
+class HabitPayload(BaseModel):
+    name: str
+    icon: Optional[str] = None
+    color: Optional[str] = None
+    target_per_week: Optional[int] = 7  # default daily
+
+
+class HabitCheckinPayload(BaseModel):
+    habit_id: str
+    date: Optional[str] = None  # YYYY-MM-DD
+
+
+@api.get("/habits")
+async def list_habits(user: Dict[str, Any] = Depends(current_user)):
+    habits = await db.habits.find({"user_id": user["user_id"]}, {"_id": 0}).to_list(200)
+    today = utcnow().date().isoformat()
+    out = []
+    for h in habits:
+        checkins = await db.habit_checkins.find(
+            {"user_id": user["user_id"], "habit_id": h["habit_id"]}, {"_id": 0}
+        ).to_list(1000)
+        dates = sorted({c["date"] for c in checkins}, reverse=True)
+        # Streak: consecutive days from today (or yesterday if today not done)
+        streak = 0
+        cursor = utcnow().date()
+        date_set = set(dates)
+        if cursor.isoformat() not in date_set:
+            # allow one day grace — but easier: streak counts only consecutive ending today
+            pass
+        while cursor.isoformat() in date_set:
+            streak += 1
+            cursor -= timedelta(days=1)
+        out.append({
+            **h,
+            "checkins_count": len(checkins),
+            "done_today": today in date_set,
+            "streak": streak,
+        })
+    return {"items": out}
+
+
+@api.post("/habits")
+async def create_habit(payload: HabitPayload, user: Dict[str, Any] = Depends(current_user)):
+    item = {
+        "habit_id": new_id("hab"),
+        "user_id": user["user_id"],
+        **payload.model_dump(),
+        "created_at": utcnow(),
+    }
+    await db.habits.insert_one(item)
+    item.pop("_id", None)
+    return {"item": item}
+
+
+@api.delete("/habits/{habit_id}")
+async def delete_habit(habit_id: str, user: Dict[str, Any] = Depends(current_user)):
+    await db.habits.delete_one({"habit_id": habit_id, "user_id": user["user_id"]})
+    await db.habit_checkins.delete_many({"habit_id": habit_id, "user_id": user["user_id"]})
+    return {"ok": True}
+
+
+@api.post("/habits/checkin")
+async def checkin_habit(payload: HabitCheckinPayload, user: Dict[str, Any] = Depends(current_user)):
+    date = payload.date or utcnow().date().isoformat()
+    key = {"user_id": user["user_id"], "habit_id": payload.habit_id, "date": date}
+    existing = await db.habit_checkins.find_one(key, {"_id": 0})
+    if existing:
+        # Toggle off
+        await db.habit_checkins.delete_one(key)
+        return {"checked": False}
+    await db.habit_checkins.insert_one({**key, "created_at": utcnow()})
+    await db.xp_events.insert_one({
+        "user_id": user["user_id"], "kind": "habit_checkin", "amount": 5, "created_at": utcnow(),
+    })
+    return {"checked": True}
+
+
+# ---------------- Sleep ----------------
+class SleepLogPayload(BaseModel):
+    date: str  # YYYY-MM-DD
+    hours: float
+    quality: int = 7  # 1-10
+    notes: Optional[str] = None
+
+
+@api.get("/sleep")
+async def list_sleep(user: Dict[str, Any] = Depends(current_user)):
+    items = await db.sleep_logs.find({"user_id": user["user_id"]}, {"_id": 0}) \
+        .sort("date", -1).to_list(200)
+    return {"items": items}
+
+
+@api.post("/sleep")
+async def add_sleep(payload: SleepLogPayload, user: Dict[str, Any] = Depends(current_user)):
+    key = {"user_id": user["user_id"], "date": payload.date}
+    await db.sleep_logs.update_one(
+        key,
+        {"$set": {**key, "hours": payload.hours, "quality": payload.quality,
+                  "notes": payload.notes, "updated_at": utcnow()}},
+        upsert=True,
+    )
+    item = await db.sleep_logs.find_one(key, {"_id": 0})
+    return {"item": item}
+
+
+@api.delete("/sleep/{date}")
+async def delete_sleep(date: str, user: Dict[str, Any] = Depends(current_user)):
+    await db.sleep_logs.delete_one({"user_id": user["user_id"], "date": date})
+    return {"ok": True}
+
+
+@api.get("/sleep/summary")
+async def sleep_summary(user: Dict[str, Any] = Depends(current_user)):
+    items = await db.sleep_logs.find({"user_id": user["user_id"]}, {"_id": 0}) \
+        .sort("date", -1).to_list(30)
+    today = utcnow().date()
+    days = [(today - timedelta(days=i)).isoformat() for i in range(6, -1, -1)]
+    by_day = {d: 0.0 for d in days}
+    quality = []
+    for it in items:
+        if it["date"] in by_day:
+            by_day[it["date"]] = float(it.get("hours", 0))
+        if it.get("quality"):
+            quality.append(int(it["quality"]))
+    hours = [by_day[d] for d in days]
+    avg_hours = round(sum(hours) / max(1, sum(1 for h in hours if h > 0)), 1) if any(hours) else 0
+    avg_quality = round(sum(quality[:7]) / max(1, len(quality[:7])), 1) if quality else 0
+    return {"days": days, "hours_by_day": hours, "avg_hours": avg_hours, "avg_quality": avg_quality}
+
+
+# ---------------- Focus sessions ----------------
+class FocusSessionPayload(BaseModel):
+    duration_minutes: int
+    mode: str = "deep"   # deep | pomodoro | quick
+    ambient: Optional[str] = None  # rain | cafe | forest | silence
+    started_at: Optional[str] = None
+
+
+@api.get("/focus-sessions")
+async def list_focus(user: Dict[str, Any] = Depends(current_user)):
+    items = await db.focus_sessions.find({"user_id": user["user_id"]}, {"_id": 0}) \
+        .sort("started_at", -1).to_list(100)
+    return {"items": items}
+
+
+@api.post("/focus-sessions")
+async def create_focus(payload: FocusSessionPayload, user: Dict[str, Any] = Depends(current_user)):
+    item = {
+        "focus_id": new_id("foc"),
+        "user_id": user["user_id"],
+        **payload.model_dump(),
+        "started_at": payload.started_at or utcnow().isoformat(),
+        "created_at": utcnow(),
+    }
+    await db.focus_sessions.insert_one(item)
+    item.pop("_id", None)
+    return {"item": item}
+
+
+# ---------------- Memory items (Privacy Center) ----------------
+class MemoryItemPayload(BaseModel):
+    content: str
+    category: Optional[str] = "general"  # study | habit | placement | general
+
+
+@api.get("/memory")
+async def list_memory(user: Dict[str, Any] = Depends(current_user)):
+    items = await db.memory_items.find({"user_id": user["user_id"]}, {"_id": 0}) \
+        .sort("created_at", -1).to_list(200)
+    return {"items": items, "memory_enabled": user.get("memory_enabled", True)}
+
+
+@api.post("/memory")
+async def add_memory(payload: MemoryItemPayload, user: Dict[str, Any] = Depends(current_user)):
+    item = {
+        "memory_id": new_id("mem"),
+        "user_id": user["user_id"],
+        **payload.model_dump(),
+        "created_at": utcnow(),
+    }
+    await db.memory_items.insert_one(item)
+    item.pop("_id", None)
+    return {"item": item}
+
+
+@api.delete("/memory/{memory_id}")
+async def delete_memory(memory_id: str, user: Dict[str, Any] = Depends(current_user)):
+    await db.memory_items.delete_one({"memory_id": memory_id, "user_id": user["user_id"]})
+    return {"ok": True}
+
+
+@api.delete("/memory")
+async def clear_memory(user: Dict[str, Any] = Depends(current_user)):
+    await db.memory_items.delete_many({"user_id": user["user_id"]})
+    return {"ok": True}
+
+
+# ---------------- Gamification: streak + XP ----------------
+def _xp_for_session_minutes(mins: int) -> int:
+    return 10 + max(0, mins // 10)
+
+
+@api.get("/gamification/summary")
+async def gamification_summary(user: Dict[str, Any] = Depends(current_user)):
+    uid = user["user_id"]
+    today = utcnow().date()
+
+    sessions = await db.study_sessions.find({"user_id": uid}, {"_id": 0}).to_list(2000)
+    focus = await db.focus_sessions.find({"user_id": uid}, {"_id": 0}).to_list(2000)
+    assignments_done = await db.assignments.find(
+        {"user_id": uid, "status": "done"}, {"_id": 0}).to_list(500)
+    habit_checkins = await db.habit_checkins.find({"user_id": uid}, {"_id": 0}).to_list(2000)
+    flashcard_reviews = await db.xp_events.find(
+        {"user_id": uid, "kind": "flashcard_review"}, {"_id": 0}).to_list(2000)
+
+    xp = 0
+    activity_days: set = set()
+
+    for s in sessions:
+        xp += _xp_for_session_minutes(int(s.get("duration_minutes", 0)))
+        d = (s.get("started_at") or "")[:10]
+        if d:
+            activity_days.add(d)
+    for f in focus:
+        xp += _xp_for_session_minutes(int(f.get("duration_minutes", 0)))
+        d = (f.get("started_at") or "")[:10]
+        if d:
+            activity_days.add(d)
+    xp += 25 * len(assignments_done)
+    for a in assignments_done:
+        # mark activity on a guess: the due_date counts if no completed_at; reasonable
+        d = (a.get("due_date") or "")[:10]
+        if d:
+            activity_days.add(d)
+    xp += 5 * len(habit_checkins)
+    for c in habit_checkins:
+        activity_days.add(c["date"])
+    xp += sum(int(e.get("amount", 0)) for e in flashcard_reviews)
+    for e in flashcard_reviews:
+        ts = e.get("created_at")
+        if isinstance(ts, datetime):
+            activity_days.add(ts.date().isoformat())
+
+    # Streak — consecutive days ending today (or yesterday as grace start)
+    cursor = today
+    if cursor.isoformat() not in activity_days:
+        # If today missing, allow yesterday to be the start
+        cursor = today - timedelta(days=1)
+    streak = 0
+    while cursor.isoformat() in activity_days:
+        streak += 1
+        cursor -= timedelta(days=1)
+
+    level = 1 + xp // 100
+    next_level_xp = level * 100
+    progress = max(0, min(1.0, (xp - (level - 1) * 100) / 100))
+
+    return {
+        "xp": xp,
+        "level": level,
+        "next_level_xp": next_level_xp,
+        "level_progress": round(progress, 2),
+        "streak": streak,
+        "active_today": today.isoformat() in activity_days,
+    }
+
 
 
 # ----------------------------------------------------------------------------

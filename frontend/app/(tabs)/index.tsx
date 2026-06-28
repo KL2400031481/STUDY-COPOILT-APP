@@ -31,6 +31,15 @@ interface Summary {
   user_name?: string;
 }
 
+interface Gamification {
+  xp: number;
+  level: number;
+  next_level_xp: number;
+  level_progress: number;
+  streak: number;
+  active_today: boolean;
+}
+
 interface Plan {
   date: string;
   plan: string;
@@ -41,18 +50,21 @@ export default function Dashboard() {
   const router = useRouter();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [plan, setPlan] = useState<Plan | null>(null);
+  const [gam, setGam] = useState<Gamification | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [planLoading, setPlanLoading] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const [s, p] = await Promise.all([
+      const [s, p, g] = await Promise.all([
         api.get<Summary>("/dashboard/summary"),
         api.get<{ plan: Plan | null }>("/ai/plan"),
+        api.get<Gamification>("/gamification/summary"),
       ]);
       setSummary(s);
       setPlan(p.plan);
+      setGam(g);
     } catch (e) {
       // ignore — keep last
     } finally {
@@ -119,6 +131,32 @@ export default function Dashboard() {
 
         {summary ? (
           <>
+            {gam ? (
+              <View style={styles.gamRow} testID="gamification-row">
+                <View style={styles.gamCard}>
+                  <View style={styles.streakIconWrap}>
+                    <Ionicons name="flame" size={20} color={gam.streak > 0 ? "#FF6A00" : colors.textTertiary} />
+                  </View>
+                  <View>
+                    <Text style={styles.gamValue}>{gam.streak}d</Text>
+                    <Text style={styles.gamLabel}>Streak</Text>
+                  </View>
+                </View>
+                <View style={styles.gamCard}>
+                  <View style={styles.xpIconWrap}>
+                    <Ionicons name="trophy" size={18} color={colors.warning} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.gamValue}>Lv {gam.level}</Text>
+                    <View style={styles.xpBarBg}>
+                      <View style={[styles.xpBarFill, { width: `${Math.round(gam.level_progress * 100)}%` }]} />
+                    </View>
+                    <Text style={styles.gamSub}>{gam.xp} XP</Text>
+                  </View>
+                </View>
+              </View>
+            ) : null}
+
             <Card style={{ marginTop: spacing.lg }} testID="scores-card">
               <View style={styles.ringsRow}>
                 <ScoreRing
@@ -354,4 +392,23 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   tileLabel: { fontFamily: fonts.bodyBold, color: colors.text, fontSize: 14, flex: 1 },
+  gamRow: { flexDirection: "row", gap: 10, marginTop: spacing.lg },
+  gamCard: {
+    flex: 1,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: spacing.md,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  streakIconWrap: { width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,106,0,0.15)", alignItems: "center", justifyContent: "center" },
+  xpIconWrap: { width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,183,3,0.12)", alignItems: "center", justifyContent: "center" },
+  gamValue: { fontFamily: fonts.headingBold, color: colors.text, fontSize: 18 },
+  gamLabel: { fontFamily: fonts.bodyMedium, color: colors.textTertiary, fontSize: 11, letterSpacing: 0.6, textTransform: "uppercase" },
+  gamSub: { fontFamily: fonts.bodyMedium, color: colors.textTertiary, fontSize: 11, marginTop: 2 },
+  xpBarBg: { height: 5, borderRadius: 3, backgroundColor: colors.border, marginTop: 4, overflow: "hidden" },
+  xpBarFill: { height: "100%", backgroundColor: colors.warning, borderRadius: 3 },
 });

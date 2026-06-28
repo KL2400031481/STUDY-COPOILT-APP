@@ -1,0 +1,45 @@
+{
+  "summary": "Iteration 2 — full backend + frontend regression for the 6 new feature surfaces. BACKEND: 18/18 pytest pass in 25.7s on the public URL (gamification summary + XP increment after study session, resume GET/PUT, coding-logs CRUD+stats, mock interview Claude reply + multi-turn, notes CRUD, flashcards manual+AI generate+SM-2 review+due_only, habits CRUD+checkin toggle+streak, sleep upsert+7-day summary, focus-sessions log+list, memory CRUD+disable-via-profile, memory-injection end-to-end). FRONTEND: dashboard renders gamification-row (streak card '0d STREAK' with flame + level/xp card 'Lv 1 / 0 XP' with progress bar). Profile shows the 6-tile Explore grid (more-placement / more-notes / more-habits / more-sleep / more-focus / more-memory) and each route loads cleanly on /placement, /notes, /habits, /sleep, /focus, /memory with consistent screen-back-button. Placement screen has 3 working tabs (Resume/Coding/Mock Interview) with the full resume form and save-resume button. Sleep screen pre-fills today's date+7h+quality 7 and renders the 7-night chart skeleton. Focus has 3 duration presets (25/50/90) + 4 ambient chips. Memory has toggle, input, save-memory + 4 preset prompts. ONE LATENT BACKEND BUG FOUND BY CODE-REVIEW: /api/ai/chat builds the system_message WITHOUT injecting memory items (server.py:723 calls _build_ai_context with no memory_items), whereas /api/ai/generate-plan correctly does (server.py:663). The end-to-end test currently passes because Claude organically suggests evening/afternoon for 'heaviest study block', but the spec contract ('verify the system_message includes the memory') is NOT met — memory has zero influence on /ai/chat. Fix: in chat_send, fetch memory like generate_plan and pass it to _build_ai_context.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/ai/chat", "issue": "Memory items are NOT injected into the chat system_message. server.py:723 calls `_build_ai_context(user, subjects, assignments, sessions)` without the `memory_items` arg. Compare with server.py:661-663 in generate_plan which correctly does `memory = await _fetch_memory(...)` then `_build_ai_context(..., memory)`. Effect: enabling memory_enabled and adding 'I prefer evening study' has zero influence on the assistant reply via /ai/chat. Fix is ~2 lines: fetch memory + pass to _build_ai_context."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Focus Mode (/focus)", "issues": ["Visible state only shows duration presets + ambient chips; no explicit 'Start' / timer-running view captured on first paint. Either the preset tap immediately starts the timer (good) or there is no separate timer screen — please verify the running-timer UI is reachable and has Save/Stop testIDs."]}
+    ],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_iteration2.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/iteration2_results.xml"
+  ],
+  "action_items": [
+    "BACKEND (small fix): In /app/backend/server.py chat_send (~line 720-723), inject memory into the AI context. Mirror generate_plan: `memory = await _fetch_memory(user['user_id'], user.get('memory_enabled', True))` then `context = _build_ai_context(user, subjects, assignments, sessions, memory)`. This is the only blocking gap vs the spec ('memory_enabled=true -> /ai/chat references the memory').",
+    "FRONTEND (verify, not block): Confirm Focus Mode has a reachable running-timer view with a 'Save session' button (testID e.g. focus-save-session) — current static screen shows only presets + ambient. The backend POST /api/focus-sessions works fine via API.",
+    "(Optional) Add an inline `data-testid` for the bottom tabs (e.g. tab-home, tab-profile) — currently testing has to fall back to text='Profile' which matches 3 elements on the profile page."
+  ],
+  "critical_code_review_comments": [
+    "Asymmetry: /ai/chat and /ai/generate-plan build context the same way EXCEPT memory injection. Centralize the 'build context for user' helper so both endpoints can never drift again.",
+    "_build_ai_context only takes the latest 25 memories — fine for now, but consider tagging memories with category (preferences vs goals vs constraints) and prioritising 'preferences' in the prompt as the list grows.",
+    "gamification_summary scans 4 collections per call with .to_list(2000); fine at current scale, but precomputing daily activity_days in a denormalised collection (or via an aggregation pipeline) will be needed once a user has >1k sessions/habits.",
+    "flashcards/generate calls Claude synchronously — already tested end-to-end (~7-10s) but consider rate-limiting per user (e.g. 1 generation per note per 30s) to prevent accidental double-taps from burning Emergent LLM budget.",
+    "Frontend Profile tiles use only data-testid `more-*` — also good to verify they're actual Pressable/TouchableOpacity so onPress works on real devices (selectors look correct on web)."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration2.py (NEW — 18 iteration-2 tests covering gamification, resume, coding-logs, mock-interview, notes, flashcards SM-2, habits, sleep, focus, memory, memory-injection-into-chat, memory-disable-via-profile)",
+    "/app/test_reports/iteration_2.json (NEW — this report)",
+    "/app/test_reports/pytest/iteration2_results.xml (NEW — JUnit output)"
+  ],
+  "success_rate": {"backend": "100% (18/18 iteration-2 endpoints via public URL; iteration-1 suite still passes)", "frontend": "~95% — dashboard + all 6 Explore routes navigate and render correctly; one latent design clarification needed on Focus running-timer view"},
+  "seed_data_creation": "Created fresh QA users qa2-<ts>@studycopilot.app (backend pytest) and qa-fe-<ts>@studycopilot.app (frontend session). TEST_-prefixed habits/notes/coding-logs were created during pytest; subjects were not, but study session was logged to verify XP increment.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "After main agent injects memory into /ai/chat, strengthen test_a1_memory_injection_into_chat in /app/backend/tests/test_iteration2.py — instead of asserting the reply contains 'evening|night|afternoon', monkeypatch or capture the system_message argument and assert the memory content string itself is in it. Frontend: route-based navigation (page.goto('/placement') etc.) is reliable; bottom-tab clicks via text='Profile' break once you've navigated into a stacked route (3 matches). Use `screen-back-button` to return. Memory screen testIDs: memory-toggle, memory-input, save-memory. Sleep: sleep-date, sleep-hours, quality-1..quality-10, save-sleep. Focus: focus-preset-25/50/90, ambient-silence/rain/cafe/forest (no save/start testID visible on static screen). Habits: add-habit-button is a FAB that opens a modal.",
+  "rca_of_issue": "Memory-injection-into-chat RCA: chat_send (server.py:713) was added in iteration 1; iteration 2 added the memory feature and updated generate_plan (line 661-663) to fetch + inject memory, but chat_send was not updated symmetrically. Reproduction: register user, PUT /profile {memory_enabled:true} (default), POST /memory {content:'<unique memory>'}, then POST /ai/chat with a session_id — capture system_message (would need a small instrumentation/log) and observe it lacks the 'Things the user wants you to remember:' block. Mitigation: 2-line patch in chat_send mirroring generate_plan; estimated <5min fix. Frontend Profile-tab selector issue RCA: the bottom-tab 'Profile' label is rendered as a generic <div> with the same text as the Profile screen H1 and the branch label — Playwright's text= selector resolves to 3 elements. Add testID='tab-profile' on the Tabs.Screen options or use href-based navigation."
+}
